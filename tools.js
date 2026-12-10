@@ -210,6 +210,7 @@ const TOOLH={
 const TOOL_LIST=[
   ['brush','Kuas','i-brush'],['eraser','Penghapus','i-eraser'],['smudge','Smudge (Noda)','i-smudge'],['fill','Ember Cat','i-fill'],['picker','Pipet','i-pick'],
   ['select','Seleksi','i-select'],['transform','Transform','i-move'],
+  ['mannequin','Manekin 3D','i-person',()=>openMannequin()],['fxs','Filter FX','i-fx',()=>openFxSheet()],
 ];
 function openToolsSheet(){
   openSheet('Alat',`<div class="toolgrid">${TOOL_LIST.map(([id,n,ic])=>`<button class="tg ${ST.tool===id?'on':''}" data-t="${id}"><svg><use href="#${ic}"/></svg><span>${n}</span></button>`).join('')}</div>`,sh=>{
