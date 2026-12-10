@@ -34,7 +34,7 @@ const DB={db:null,
   tput(k,v){return this.tx('tl','readwrite',s=>s.put(v,k))},
   tdelDoc(id){return this.tx('tl','readwrite',s=>s.delete(IDBKeyRange.bound(id+':',id+':\uffff')))}
 };
-async function deleteDocAll(rec){await DB.del(rec.id);await DB.bdel(rec.layers.map(l=>l.blobKey).filter(Boolean));await DB.tdelDoc(rec.id)}
+async function deleteDocAll(rec){await DB.del(rec.id);await DB.bdel([...rec.layers.map(l=>l.blobKey).filter(Boolean),...animKeysOfRec(rec)]);await DB.tdelDoc(rec.id)}
 async function recWithBlobs(rec){const out={...rec,layers:[]};for(const l of rec.layers)out.layers.push({...l,blob:l.blobKey?await DB.bget(l.blobKey):null});return out}
 
 /* ===================== settings ===================== */
@@ -224,6 +224,7 @@ function render(){
   c.imageSmoothingEnabled=viewScale()<2;
   if(D.bg==='transparent'){if(!checker){const p=newCanvas(16,16),x=p.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,16,16);x.fillStyle='#cfcfd4';x.fillRect(0,0,8,8);x.fillRect(8,8,8,8);checker=c.createPattern(p,'repeat')}c.fillStyle=checker;c.fillRect(0,0,D.w,D.h)}
   drawStack(c);
+  renderOnion(c);
   c.strokeStyle='#0008';c.lineWidth=1/viewScale();c.strokeRect(0,0,D.w,D.h);
   renderSymGuides(c);renderSelOverlay(c);
   if(typeof renderExtrasOverlay==='function')renderExtrasOverlay(c);
@@ -711,6 +712,7 @@ async function saveDoc(force){
     const th=compositeSmall(320/Math.max(D.w,D.h),true);
     for(const l of L){if(l.blob&&!l.blobKey){const k=uid();await DB.bput(k,l.blob);l.blobKey=k}}
     const keys=new Set(L.map(l=>l.blobKey).filter(Boolean));
+    if(typeof animPersist==='function')await animPersist(keys);
     const rec={id:D.id,name:D.name,w:D.w,h:D.h,bg:D.bg,created:D.created,updated:Date.now(),thumb:await toBlob(th,'image/jpeg',.8),activeId:act().id,tlN:D.tlN||0,
       layers:L.map(l=>({...metaOf(l),strokes:l.strokes||null,blobKey:l.blobKey,bx:l.bx||0,by:l.by||0})),folders:D.folders||[],anim:typeof animSaveState==='function'?animSaveState():null};
     freeCanvas(th);
@@ -726,6 +728,9 @@ async function openDoc(rec){
   setBusy(true,'Membuka…');
   D={id:rec.id,name:rec.name,w:rec.w,h:rec.h,bg:rec.bg,created:rec.created||Date.now(),tlN:rec.tlN||0,folders:rec.folders||[],savedKeys:new Set(rec.layers.map(l=>l.blobKey).filter(Boolean))};
   L=[];for(const m of rec.layers){L.push({...m,blob:m.blobKey?await DB.bget(m.blobKey)||null:null,thumb:null,canvas:null})}
+  await animLoad(rec);
+  if(AN)for(const f of AN.frames)if(f.layers)for(const l of f.layers)if(l.blobKey)D.savedKeys.add(l.blobKey);
+  if(AN&&AN.audio&&AN.audio.key)D.savedKeys.add(AN.audio.key);
   setBusy(false);
   if(!L.length)L=[mkLayer('Layer 1')];
   A=Math.max(0,L.findIndex(l=>l.id===rec.activeId));
@@ -734,16 +739,16 @@ async function openDoc(rec){
   R.below=newCanvas(D.w,D.h);R.above=newCanvas(D.w,D.h);R.group=newCanvas(D.w,D.h);R.tmp=newCanvas(D.w,D.h);R.stroke=newCanvas(D.w,D.h);
   $('#gallery').classList.add('hidden');$('#editor').classList.remove('hidden');
   flipped=false;rot=0;resizeView();fitView();
-  await rebuildAll();updateURButtons();refreshToolUI();
+  await rebuildAll();updateURButtons();refreshToolUI();animUI();
 }
 async function closeDoc(){
   if(!D)return;closeSheet();
-  if(SK)cancelStroke();if(TF)commitTransform();if(SM)smUp(false);resetSel();freeCanvas(R.sel);R.sel=null;
+  if(SK)cancelStroke();if(TF)commitTransform();if(SM)smUp(false);resetSel();freeCanvas(R.sel);R.sel=null;animStop();
   setBusy(true,'Menyimpan…');clearTimeout(saveT);await saveDoc(true);setBusy(false);
   L.forEach(l=>{if(l.canvas)freeCanvas(l.canvas)});
   for(const k of['below','above','group','tmp','stroke','scratch']){freeCanvas(R[k]);R[k]=null}
   U.forEach(e=>{if(e.t==='px'){freeCanvas(e.before instanceof HTMLCanvasElement?e.before:null);freeCanvas(e.after instanceof HTMLCanvasElement?e.after:null)}});
-  U=[];RD=[];D=null;L=[];
+  U=[];RD=[];D=null;L=[];AN=null;anOnionCache={};animUI();
   $('#editor').classList.add('hidden');$('#gallery').classList.remove('hidden');
   renderGallery();
 }
@@ -1114,11 +1119,12 @@ function newCanvasModal(){
    <div class="muted">Maksimal 2500 px per sisi.</div>
    <div class="muted" style="margin:12px 0 6px">Latar</div>
    <div class="chips" id="nBg"><button class="chip on" data-bg="white">Putih</button><button class="chip" data-bg="transparent">Transparan</button><button class="chip" data-bg="dark">Gelap</button></div>
+   <label class="row" style="margin-top:12px"><input type="checkbox" id="nAnim"> Mode animasi (frame, onion skin, audio)</label>
    <div class="acts"><button class="btn" id="nNo">Batal</button><button class="btn pri" id="nOk">Buat</button></div>`,()=>{
      document.querySelectorAll('#nPre [data-i]').forEach(b=>b.onclick=()=>{const p=presets[+b.dataset.i];$('#nW').value=p[1];$('#nH').value=p[2];document.querySelectorAll('#nPre .chip').forEach(c=>c.classList.toggle('on',c===b))});
      document.querySelectorAll('#nBg [data-bg]').forEach(b=>b.onclick=()=>{bg=b.dataset.bg;document.querySelectorAll('#nBg .chip').forEach(c=>c.classList.toggle('on',c===b))});
      $('#nNo').onclick=()=>close();
-     $('#nOk').onclick=()=>{const w=clamp(+$('#nW').value|0,16,2500),h=clamp(+$('#nH').value|0,16,2500);close();createDoc(w,h,bg)};
+     $('#nOk').onclick=async()=>{const w=clamp(+$('#nW').value|0,16,2500),h=clamp(+$('#nH').value|0,16,2500);const an=$('#nAnim').checked;close();await createDoc(w,h,bg);if(an)animEnable()};
    });
 }
 
@@ -1143,7 +1149,7 @@ function docMenu(id){
    <div class="acts"><button class="btn" id="dX">Tutup</button></div>`,()=>{
      $('#dX').onclick=close;
      $('#dRen').onclick=async()=>{close();const r=await DB.get(id);const n=await promptBox('Nama karya',r.name);if(n&&n.trim()){r.name=n.trim().slice(0,60);await DB.put(r);renderGallery()}};
-     $('#dDup').onclick=async()=>{close();const r=await DB.get(id);r.id=uid();r.name+=' (salinan)';r.updated=Date.now();r.tlN=0;for(const l of r.layers){if(l.blobKey){const b=await DB.bget(l.blobKey);l.blobKey=uid();await DB.bput(l.blobKey,b)}}await DB.put(r);renderGallery()};
+     $('#dDup').onclick=async()=>{close();const r=await DB.get(id);r.id=uid();r.name+=' (salinan)';r.updated=Date.now();r.tlN=0;const cp=async l=>{if(l.blobKey){const b=await DB.bget(l.blobKey);l.blobKey=uid();await DB.bput(l.blobKey,b)}};for(const l of r.layers)await cp(l);if(r.anim){for(const f of r.anim.frames)for(const l of f.layers||[])await cp(l);if(r.anim.audio)await cp(r.anim.audio)}await DB.put(r);renderGallery()};
      $('#dExp').onclick=async()=>{close();exportProject(await DB.get(id))};
      $('#dDel').onclick=async()=>{close();const r=await DB.get(id);if(await confirmBox('Hapus "'+r.name+'"? Tidak bisa dibatalkan.','Hapus')){await deleteDocAll(r);renderGallery()}};
    });
