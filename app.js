@@ -1168,6 +1168,9 @@ $('#fileProj').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)imp
 (async function boot(){
   try{await DB.open();const s=await DB.kget('settings');if(s)Object.assign(ST,s);ST.tool=ST.tool==='picker'?'brush':ST.tool}catch(e){console.error(e)}
   window._placeUR();refreshToolUI();renderGallery();
-  if('serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.register('./sw.js').catch(()=>{})}
+  if('serviceWorker' in navigator&&location.protocol==='https:'){
+    const had=!!navigator.serviceWorker.controller;let reloaded=false;
+    navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!had||reloaded)return;if(D){toast('Versi baru tersedia. Tutup lalu buka lagi aplikasinya untuk memperbarui.',4000);return}reloaded=true;location.reload()});
+    navigator.serviceWorker.register('./sw.js').then(r=>r.update()).catch(()=>{})}
   if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
 })();
