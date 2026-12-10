@@ -781,6 +781,7 @@ async function exportPNG(transparent){
   setBusy(true,'Membuat PNG…');
   try{
     await compositeRange(0,L.length-1,R.tmp,!transparent);
+    if(!transparent&&ST.paper&&ST.paper.exp&&ST.paper.kind!=='none')drawPaper(R.tmp.getContext('2d'),D.w,D.h,Math.max(1,Math.min(D.w,D.h)/1500));
     const b=await toBlob(R.tmp);download(b,safeName(D.name)+(transparent?'-transparan':'')+'.png');
   }finally{setBusy(false)}
 }
@@ -1048,7 +1049,8 @@ function openColorSheet(){
    <canvas id="aBar" class="bar" width="320" height="30"></canvas>
    <div class="row"><div class="sw" id="cNow" style="width:44px;height:44px"></div><input id="cHex" style="flex:1;font-family:monospace" maxlength="7"><span class="val" id="cA"></span></div>
    <div class="muted" style="margin:10px 0 6px">Terakhir dipakai</div><div class="swrow" id="cRecent"></div>
-   <div class="muted" style="margin:12px 0 6px">Palet (tekan lama untuk menghapus)</div><div class="swrow" id="cPal"></div>`,sh=>{
+   <div class="muted" style="margin:12px 0 6px">Palet (tekan lama untuk menghapus)</div><div class="swrow" id="cPal"></div>
+   <button class="chip" id="cPhoto" style="margin-top:10px">Ambil palet dari foto</button>`,sh=>{
      const sv=$('#svBox'),hb=$('#hueBar'),ab=$('#aBar');
      const fit=c=>{const r=c.getBoundingClientRect();c.width=Math.round(r.width*DPR);c.height=Math.round(r.height*DPR)};[sv,hb,ab].forEach(fit);
      const draw=()=>{
@@ -1076,7 +1078,7 @@ function openColorSheet(){
        sh.querySelectorAll('#cPal [data-c]').forEach(b=>{let t,long=false;b.onpointerdown=()=>{long=false;t=setTimeout(()=>{long=true;ST.palette.splice(+b.dataset.i,1);saveST();renderSw()},600)};b.onpointerup=b.onpointerleave=()=>clearTimeout(t);b.onclick=()=>{if(!long)pick(b.dataset.c)}});
        $('#cAdd').onclick=()=>{const hx=rgbToHex(...hsvToRgb(h,s,v));if(!ST.palette.includes(hx)){ST.palette.push(hx);saveST();renderSw()}};
      };
-     renderSw();draw();
+     renderSw();draw();$('#cPhoto').onclick=()=>$('#filePal').click();
    },'color');
 }
 
@@ -1095,6 +1097,9 @@ function openMenuSheet(){
    <button class="menuitem" id="mPng"><svg><use href="#i-dl"/></svg>Simpan sebagai PNG</button>
    <button class="menuitem" id="mPngT"><svg><use href="#i-dl"/></svg>Simpan PNG transparan</button>
    <button class="menuitem" id="mProj"><svg><use href="#i-dl"/></svg>Backup proyek (.kanvas)</button>
+   <button class="menuitem" id="mTl"><svg><use href="#i-film"/></svg>Video timelapse</button>
+   <button class="menuitem" id="mPaper"><svg><use href="#i-paper"/></svg>Tekstur kertas</button>
+   <button class="menuitem" id="mRef"><svg><use href="#i-img"/></svg>Gambar referensi melayang</button>
    <button class="menuitem" id="mRen"><svg><use href="#i-edit"/></svg>Ganti nama karya</button>
    <button class="menuitem" id="mInst"><svg><use href="#i-install"/></svg>Install aplikasi</button>
    <div class="muted" style="padding:8px 6px">Perkiraan memori: ±${memMB()} MB · ${L.length} layer · ${D.tlN||0} frame timelapse<br>Ketuk 2 jari = undo · ketuk 3 jari = redo · cubit = zoom</div>`,()=>{
@@ -1103,6 +1108,7 @@ function openMenuSheet(){
      $('#mProj').onclick=async()=>{closeSheet();await saveDoc(true);exportProject(await DB.get(D.id))};
      $('#mRen').onclick=async()=>{const n=await promptBox('Nama karya',D.name);if(n&&n.trim()){D.name=n.trim().slice(0,60);scheduleSave();toast('Nama diganti')}};
      $('#mInst').onclick=()=>{closeSheet();doInstall()};
+     $('#mTl').onclick=()=>{closeSheet();exportTimelapse()};$('#mPaper').onclick=()=>openPaperSheet();$('#mRef').onclick=()=>{closeSheet();openReference()};
    },'menu');
 }
 
@@ -1147,7 +1153,7 @@ function docMenu(id){
    <button class="menuitem" id="dExp"><svg><use href="#i-dl"/></svg>Backup proyek (.kanvas)</button>
    <button class="menuitem" id="dDel" style="color:#ff8a95"><svg><use href="#i-trash"/></svg>Hapus</button>
    <div class="acts"><button class="btn" id="dX">Tutup</button></div>`,()=>{
-     $('#dX').onclick=close;
+     $('#dX').onclick=()=>close();
      $('#dRen').onclick=async()=>{close();const r=await DB.get(id);const n=await promptBox('Nama karya',r.name);if(n&&n.trim()){r.name=n.trim().slice(0,60);await DB.put(r);renderGallery()}};
      $('#dDup').onclick=async()=>{close();const r=await DB.get(id);r.id=uid();r.name+=' (salinan)';r.updated=Date.now();r.tlN=0;const cp=async l=>{if(l.blobKey){const b=await DB.bget(l.blobKey);l.blobKey=uid();await DB.bput(l.blobKey,b)}};for(const l of r.layers)await cp(l);if(r.anim){for(const f of r.anim.frames)for(const l of f.layers||[])await cp(l);if(r.anim.audio)await cp(r.anim.audio)}await DB.put(r);renderGallery()};
      $('#dExp').onclick=async()=>{close();exportProject(await DB.get(id))};

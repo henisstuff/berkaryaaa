@@ -33,7 +33,7 @@ function folderSettings(fid){
    <div class="row"><label>Opasitas</label><input type="range" min="0" max="100" value="${Math.round(f.opacity*100)}" id="fOp"><span class="val" id="fOpV">${Math.round(f.opacity*100)}%</span></div>
    <div class="acts"><button class="btn danger" id="fUn">Bubarkan</button><div style="flex:1"></div><button class="btn" id="fNo">Batal</button><button class="btn pri" id="fOk">Simpan</button></div>`,()=>{
     $('#fOp').oninput=e=>$('#fOpV').textContent=e.target.value+'%';
-    $('#fNo').onclick=close;
+    $('#fNo').onclick=()=>close();
     $('#fOk').onclick=async()=>{const nm=$('#fName').value.trim().slice(0,40)||f.name,op=+$('#fOp').value/100;close();await structOp(async()=>{f.name=nm;f.opacity=op})};
     $('#fUn').onclick=async()=>{close();await structOp(async()=>{L.forEach(l=>{if(l.folder===fid)l.folder=null});D.folders=D.folders.filter(x=>x.id!==fid)})};
   });
