@@ -64,9 +64,9 @@ const R={below:null,above:null,group:null,tmp:null,scratch:null,gs:0,ge:0,stroke
 const BLENDS=[['normal','Normal'],['multiply','Multiply'],['screen','Screen'],['overlay','Overlay'],['add','Add (Glow)'],['darken','Darken'],['lighten','Lighten'],['color-burn','Color Burn'],['color-dodge','Color Dodge']];
 const gco=b=>b==='normal'?'source-over':b==='add'?'lighter':b;
 function act(){return L[A]}
-function mkLayer(name){return{id:uid(),name:name||('Layer '+(L.length+1)),visible:true,opacity:1,blend:'normal',alphaLock:false,clip:false,isRef:false,blob:null,blobKey:null,thumb:null,canvas:null}}
-function metaOf(l){return{id:l.id,name:l.name,visible:l.visible,opacity:l.opacity,blend:l.blend,alphaLock:l.alphaLock,clip:l.clip,isRef:l.isRef}}
-const isClip=i=>i>0&&L[i].clip;
+function mkLayer(name){return{type:'raster',folder:null,id:uid(),name:name||('Layer '+(L.length+1)),visible:true,opacity:1,blend:'normal',alphaLock:false,clip:false,isRef:false,blob:null,blobKey:null,thumb:null,canvas:null}}
+function metaOf(l){return{id:l.id,name:l.name,visible:l.visible,opacity:l.opacity,blend:l.blend,alphaLock:l.alphaLock,clip:l.clip,isRef:l.isRef,type:l.type||'raster',adj:l.adj?JSON.parse(JSON.stringify(l.adj)):null,folder:l.folder||null}}
+const isClip=i=>i>0&&L[i].clip&&L[i].type!=='adjust'&&L[i-1].type!=='adjust';
 function groupBounds(i){let s=i;while(s>0&&L[s].clip)s--;let e=i;while(e+1<L.length&&L[e+1].clip)e++;return[s,e]}
 function setBusy(on,msg){busyN+=on?1:-1;if(busyN<0)busyN=0;const b=$('#busy');if(msg)b.textContent=msg;b.classList.toggle('hidden',busyN===0)}
 
@@ -116,15 +116,16 @@ async function compositeRange(i0,i1,target,withBg){
   while(i<=i1){
     let e=i;while(e+1<=i1&&isClip(e+1))e++;
     const base=L[i];
-    if(base.visible){
+    if(base.type==='adjust'){if(vis(base))applyAdjTo(target,base);i=e+1;continue}
+    if(vis(base)){
       const bs=await srcOf(i);
       if(bs){
-        if(e===i){x.globalCompositeOperation=gco(base.blend);x.globalAlpha=base.opacity;dsrc(x,bs)}
+        if(e===i){x.globalCompositeOperation=gco(base.blend);x.globalAlpha=opa(base);dsrc(x,bs)}
         else{
           const t=R.tmp,tx=t.getContext('2d');tx.save();tx.globalCompositeOperation='source-over';tx.globalAlpha=1;tx.clearRect(0,0,t.width,t.height);dsrc(tx,bs);
-          for(let c=i+1;c<=e;c++){if(!L[c].visible)continue;const cs=await srcOf(c);if(!cs)continue;tx.globalCompositeOperation=gco(L[c].blend);tx.globalAlpha=L[c].opacity;dsrc(tx,cs);rel(cs)}
+          for(let c=i+1;c<=e;c++){if(!vis(L[c]))continue;const cs=await srcOf(c);if(!cs)continue;tx.globalCompositeOperation=gco(L[c].blend);tx.globalAlpha=opa(L[c]);dsrc(tx,cs);rel(cs)}
           tx.globalCompositeOperation='destination-in';tx.globalAlpha=1;dsrc(tx,bs);tx.restore();
-          x.globalCompositeOperation=gco(base.blend);x.globalAlpha=base.opacity;x.drawImage(t,0,0);
+          x.globalCompositeOperation=gco(base.blend);x.globalAlpha=opa(base);x.drawImage(t,0,0);
         }
         rel(bs);
       }
@@ -142,14 +143,33 @@ function updateGroupRect(r){
   if(gs===ge){draw(gs)}
   else{
     draw(gs);
-    for(let i=gs+1;i<=ge;i++){if(!L[i].visible)continue;g.globalCompositeOperation=gco(L[i].blend);g.globalAlpha=L[i].opacity;draw(i)}
+    for(let i=gs+1;i<=ge;i++){if(!vis(L[i]))continue;g.globalCompositeOperation=gco(L[i].blend);g.globalAlpha=opa(L[i]);draw(i)}
     g.globalCompositeOperation='destination-in';g.globalAlpha=1;draw(gs);
   }
   g.restore();
 }
 function clipRect(r){const x0=Math.max(0,Math.floor(r.x)),y0=Math.max(0,Math.floor(r.y)),x1=Math.min(D.w,Math.ceil(r.x+r.w)),y1=Math.min(D.h,Math.ceil(r.y+r.h));if(x1<=x0||y1<=y0)return null;return{x:x0,y:y0,w:x1-x0,h:y1-y0}}
 async function rebuildBelow(){await compositeRange(0,R.gs-1,R.below,true)}
-async function rebuildAbove(){await compositeRange(R.ge+1,L.length-1,R.above,false)}
+async function rebuildAbove(){
+  (R.aboveSegs||[]).forEach(sg=>{if(sg.c&&sg.c!==R.above)freeCanvas(sg.c)});R.aboveSegs=null;
+  const s0=R.ge+1,s1=L.length-1;const adj=[];for(let i=s0;i<=s1;i++)if(L[i].type==='adjust')adj.push(i);
+  if(!adj.length){await compositeRange(s0,s1,R.above,false);return}
+  const segs=[];let a=s0,first=true;
+  for(const k of[...adj,s1+1]){const c=first?R.above:newCanvas(D.w,D.h);first=false;await compositeRange(a,k-1,c,false);segs.push({c});if(k<=s1)segs.push({adj:L[k]});a=k+1}
+  R.aboveSegs=segs;
+}
+function drawStack(c){ // menggambar below + group + above pada konteks c (sudah dalam koordinat dokumen)
+  const al=act();
+  c.drawImage(R.below,0,0);
+  if(al&&al.type==='adjust'&&vis(al)){c.save();c.filter=adjFilter(al);c.globalAlpha=opa(al);c.drawImage(R.below,0,0);c.restore()}
+  const base=L[R.gs];
+  if(base&&vis(base)&&base.type!=='adjust'){c.globalCompositeOperation=gco(base.blend);c.globalAlpha=opa(base);c.drawImage(R.group,0,0);c.globalCompositeOperation='source-over';c.globalAlpha=1}
+  if(!R.aboveSegs){c.drawImage(R.above,0,0);return}
+  for(const sg of R.aboveSegs){
+    if(sg.c)c.drawImage(sg.c,0,0);
+    else if(sg.adj&&vis(sg.adj)){const cv=c.canvas;const t=ensureC('stack',cv.width,cv.height);t.getContext('2d').drawImage(cv,0,0);c.save();c.setTransform(1,0,0,1,0,0);c.globalAlpha=opa(sg.adj);c.filter=adjFilter(sg.adj);c.drawImage(t,0,0,cv.width,cv.height,0,0,cv.width,cv.height);c.restore()}
+  }
+}
 async function rebuildAll(){
   setBusy(true,'Memuat…');
   try{
@@ -203,10 +223,7 @@ function render(){
   const m=new DOMMatrix().scale(DPR).multiply(M);c.setTransform(m);
   c.imageSmoothingEnabled=viewScale()<2;
   if(D.bg==='transparent'){if(!checker){const p=newCanvas(16,16),x=p.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,16,16);x.fillStyle='#cfcfd4';x.fillRect(0,0,8,8);x.fillRect(8,8,8,8);checker=c.createPattern(p,'repeat')}c.fillStyle=checker;c.fillRect(0,0,D.w,D.h)}
-  c.drawImage(R.below,0,0);
-  const base=L[R.gs];
-  if(base&&base.visible){c.globalCompositeOperation=gco(base.blend);c.globalAlpha=base.opacity;c.drawImage(R.group,0,0);c.globalCompositeOperation='source-over';c.globalAlpha=1}
-  c.drawImage(R.above,0,0);
+  drawStack(c);
   c.strokeStyle='#0008';c.lineWidth=1/viewScale();c.strokeRect(0,0,D.w,D.h);
   renderSymGuides(c);renderSelOverlay(c);
   if(typeof renderExtrasOverlay==='function')renderExtrasOverlay(c);
@@ -262,6 +279,7 @@ function beginStroke(p,ev){
     t0:performance.now(),screenLen:0,lastScreen:{x:ev.clientX,y:ev.clientY},pen:ev.pointerType==='pen',
     shape:null,holdT:null,anchor:{x:ev.clientX,y:ev.clientY},lastT:ev.timeStamp,margin:isErase?2:styleMargin(b,size),lastPos:null};
   SK.stamps=b.pixel?null:buildStamps(b,color,size*1.05);
+  SK.vecErase=isErase&&l.type==='vector';
   if(!isErase)pushRecent(color);
   addPoint(p,ev);
 }
@@ -360,6 +378,7 @@ function endStroke(){
     for(let k=0;k<12;k++){const dx=S.raw.x-S.sm.x,dy=S.raw.y-S.sm.y;if(Math.hypot(dx,dy)<.5)break;S.sm.x+=dx*.5;S.sm.y+=dy*.5;pushPath(S.sm.x,S.sm.y,null)}
   }
   processStroke(true);
+  if(S.vecErase){vecEraseCommit(S);return}
   commitStroke(S.op,S.alpha);
 }
 const SC={};
@@ -406,6 +425,7 @@ function strokeSrc(r){
 function activeView(r){
   const l=act();
   if(TF)return tfView(r);
+  if(FXS)return fxView(r);
   if(!SK){return{img:l.canvas,sx:r.x,sy:r.y}}
   const s=ensureScratch(r.w,r.h),x=s.getContext('2d');
   x.globalCompositeOperation='source-over';x.globalAlpha=1;x.clearRect(0,0,r.w,r.h);
@@ -522,6 +542,7 @@ async function regionAt(p){
 async function doFill(p){
   if(busyN)return;
   const l=act();if(l.type==='adjust'||l.type==='folder'){toast('Pilih layer gambar dulu');return}
+  ensureRasterLayer(l);
   setBusy(true,'Mengisi warna…');await raf();
   try{
     const res=await regionAt(p);if(!res)return;const {reg,x0,y0,x1,y1}=res;const W=D.w;
@@ -543,9 +564,7 @@ function pickAt(p,ev){
   pkx.setTransform(1,0,0,1,0,0);pkx.globalAlpha=1;pkx.globalCompositeOperation='source-over';
   pkx.fillStyle=D.bg==='transparent'?'#ffffff':'#000';pkx.fillRect(0,0,11,11);
   pkx.setTransform(1,0,0,1,5-x,5-y);
-  pkx.drawImage(R.below,0,0);const base=L[R.gs];
-  if(base.visible){pkx.globalCompositeOperation=gco(base.blend);pkx.globalAlpha=base.opacity;pkx.drawImage(R.group,0,0);pkx.globalCompositeOperation='source-over';pkx.globalAlpha=1}
-  pkx.drawImage(R.above,0,0);
+  drawStack(pkx);
   const px=pkx.getImageData(5,5,1,1).data;
   lctx.imageSmoothingEnabled=false;lctx.clearRect(0,0,110,110);lctx.drawImage(pk,0,0,110,110);
   lctx.strokeStyle='#0004';lctx.lineWidth=1;for(let i=1;i<11;i++){lctx.beginPath();lctx.moveTo(i*10+.5,0);lctx.lineTo(i*10+.5,110);lctx.moveTo(0,i*10+.5);lctx.lineTo(110,i*10+.5);lctx.stroke()}
@@ -577,6 +596,7 @@ async function applyEntry(e,which){
     const img=await pieceImg(e[which]);const ac=act().canvas.getContext('2d');
     ac.save();ac.globalCompositeOperation='source-over';ac.globalAlpha=1;ac.clearRect(e.r.x,e.r.y,e.r.w,e.r.h);ac.drawImage(img,e.r.x,e.r.y);ac.restore();
     if(img.close)img.close();
+    if(e.vecBefore!==undefined)act().strokes=which==='before'?e.vecBefore:e.vecAfter;
     updateGroupRect(e.r);requestRender();markDirty();
   }else if(e.t==='meta'){
     const ms=e[which];for(const m of ms){const l=L.find(l=>l.id===m.id);if(l)Object.assign(l,m)}
@@ -590,10 +610,10 @@ async function undo(){if(TF){cancelTransform();return}if(undoBusy||busyN||SK||SM
 async function redo(){if(undoBusy||busyN||SK||SM||TF||!RD.length)return;undoBusy=true;try{const e=RD.pop();await applyEntry(e,'after');U.push(e)}finally{undoBusy=false;updateURButtons();renderLayerPanel()}}
 function updateURButtons(){for(const id of['#bUndo','#fUndo'])$(id).style.opacity=U.length?1:.35;for(const id of['#bRedo','#fRedo'])$(id).style.opacity=RD.length?1:.35}
 function copyThumb(t){if(!t)return null;const c=newCanvas(t.width,t.height);c.getContext('2d').drawImage(t,0,0);return c}
-async function snap(){await flushActive();return{activeId:act().id,layers:L.map(l=>({...metaOf(l),blob:l.blob,blobKey:l.blobKey,bx:l.bx||0,by:l.by||0,thumb:copyThumb(l.thumb)}))}}
+async function snap(){await flushActive();return{activeId:act().id,folders:JSON.parse(JSON.stringify(D.folders||[])),layers:L.map(l=>({...metaOf(l),strokes:l.strokes||null,blob:l.blob,blobKey:l.blobKey,bx:l.bx||0,by:l.by||0,thumb:copyThumb(l.thumb)}))}}
 async function restoreSnap(s){
   L.forEach(l=>{if(l.canvas)freeCanvas(l.canvas)});
-  L=s.layers.map(m=>({...m,blobKey:null,thumb:copyThumb(m.thumb),canvas:null}));
+  L=s.layers.map(m=>({...m,blobKey:null,thumb:copyThumb(m.thumb),canvas:null}));D.folders=JSON.parse(JSON.stringify(s.folders||[]));
   A=Math.max(0,L.findIndex(l=>l.id===s.activeId));activeDirty=false;
   await rebuildAll();
 }
@@ -601,7 +621,7 @@ async function structOp(fn){
   if(busyN||SK)return;
   if(TF)commitTransform();
   setBusy(true,'Memproses…');
-  try{const before=await snap();const ok=await fn();if(ok===false){return}const after=await snap();pushUndo({t:'struct',before,after});await rebuildAll();scheduleSave()}
+  try{const before=await snap();const ok=await fn();if(ok===false){return}fixFolders();const after=await snap();pushUndo({t:'struct',before,after});await rebuildAll();scheduleSave()}
   catch(e){console.error(e);toast('Gagal: '+e.message)}
   finally{setBusy(false);renderLayerPanel()}
 }
@@ -612,24 +632,27 @@ async function metaOp(i,changes,structural){
 }
 
 /* ===================== layer operations ===================== */
-async function addLayer(){await structOp(async()=>{const l=mkLayer(newLayerName());L.splice(A+1,0,l);A=A+1})}
+async function addLayer(){await structOp(async()=>{const l=mkLayer(newLayerName());l.folder=folderOfNew();L.splice(A+1,0,l);A=A+1})}
 function newLayerName(){let n=L.length+1;while(L.some(l=>l.name==='Layer '+n))n++;return'Layer '+n}
 async function deleteLayer(){
   if(L.length===1){await clearLayer();return}
   if(!await confirmBox('Hapus layer "'+act().name+'"?','Hapus'))return;
   await structOp(async()=>{const l=L[A];if(l.canvas)freeCanvas(l.canvas);L.splice(A,1);A=Math.max(0,A-1);activeDirty=false})
 }
-async function dupLayer(){await structOp(async()=>{const s=L[A];const l={...mkLayer(s.name+' salinan'),...metaOf(s),id:uid(),name:s.name+' salinan',isRef:false,blob:s.blob,blobKey:s.blobKey,bx:s.bx||0,by:s.by||0,thumb:copyThumb(s.thumb)};L.splice(A+1,0,l);A=A+1})}
-async function moveLayer(dir){const j=A+dir;if(j<0||j>=L.length)return;await structOp(async()=>{[L[A],L[j]]=[L[j],L[A]];A=j})}
+async function dupLayer(){await structOp(async()=>{const s=L[A];const l={...mkLayer(s.name+' salinan'),...metaOf(s),id:uid(),name:s.name+' salinan',isRef:false,strokes:s.strokes||null,blob:s.blob,blobKey:s.blobKey,bx:s.bx||0,by:s.by||0,thumb:copyThumb(s.thumb)};L.splice(A+1,0,l);A=A+1})}
+async function moveLayer(dir){const j=A+dir;if(j<0||j>=L.length)return;await structOp(async()=>{const me=L[A],nb=L[j];if(nb.folder&&nb.folder!==me.folder&&me.folder!==nb.folder){me.folder=nb.folder}else if(me.folder&&nb.folder!==me.folder){me.folder=null;return}[L[A],L[j]]=[L[j],L[A]];A=j})}
 async function mergeDown(){
   if(A===0){toast('Tidak ada layer di bawahnya');return}
   await structOp(async()=>{
     const top=L[A],low=L[A-1];
     const c=newCanvas(D.w,D.h),x=c.getContext('2d');
     if(low.canvas)x.drawImage(low.canvas,0,0);else if(low.blob){const b=await createImageBitmap(low.blob);x.drawImage(b,low.bx||0,low.by||0);b.close()}
+    if(low.type==='adjust'){toast('Tidak bisa menggabung ke adjustment layer');return false}
+    if(top.type==='adjust'){if(vis(top)){const t=copyRegion(c,{x:0,y:0,w:D.w,h:D.h});x.clearRect(0,0,D.w,D.h);x.drawImage(t,0,0);x.globalAlpha=opa(top);x.filter=adjFilter(top);x.drawImage(t,0,0);x.filter='none';x.globalAlpha=1;freeCanvas(t)}}
     const lowAlpha=top.clip?copyRegion(c,{x:0,y:0,w:D.w,h:D.h}):null;
-    if(top.visible){x.globalCompositeOperation=gco(top.blend);x.globalAlpha=top.opacity;x.drawImage(top.canvas||(await loadLayerCanvas(top)),0,0)}
+    if(top.type!=='adjust'&&vis(top)){x.globalCompositeOperation=gco(top.blend);x.globalAlpha=top.opacity;x.drawImage(top.canvas||(await loadLayerCanvas(top)),0,0)}
     if(lowAlpha){x.globalCompositeOperation='destination-in';x.globalAlpha=1;x.drawImage(lowAlpha,0,0);freeCanvas(lowAlpha)}
+    if(low.type==='vector'){low.type='raster';low.strokes=null}
     await encodeLayer(low,c);makeThumb(low,c);freeCanvas(c);
     if(low.canvas){freeCanvas(low.canvas);low.canvas=null}
     if(top.canvas)freeCanvas(top.canvas);
@@ -671,9 +694,7 @@ async function timelapseTick(){
 function compositeSmall(s,withBg){
   const c=newCanvas(Math.round(D.w*s),Math.round(D.h*s)),x=c.getContext('2d');
   if(withBg){x.fillStyle=D.bg==='dark'?'#1b1b1f':'#ffffff';x.fillRect(0,0,c.width,c.height)}
-  x.scale(s,s);x.drawImage(R.below,0,0);const base=L[R.gs];
-  if(base&&base.visible){x.globalCompositeOperation=gco(base.blend);x.globalAlpha=base.opacity;x.drawImage(R.group,0,0);x.globalCompositeOperation='source-over';x.globalAlpha=1}
-  x.drawImage(R.above,0,0);return c;
+  x.scale(s,s);drawStack(x);return c;
 }
 
 /* ===================== save / load ===================== */
@@ -691,7 +712,7 @@ async function saveDoc(force){
     for(const l of L){if(l.blob&&!l.blobKey){const k=uid();await DB.bput(k,l.blob);l.blobKey=k}}
     const keys=new Set(L.map(l=>l.blobKey).filter(Boolean));
     const rec={id:D.id,name:D.name,w:D.w,h:D.h,bg:D.bg,created:D.created,updated:Date.now(),thumb:await toBlob(th,'image/jpeg',.8),activeId:act().id,tlN:D.tlN||0,
-      layers:L.map(l=>({...metaOf(l),blobKey:l.blobKey,bx:l.bx||0,by:l.by||0}))};
+      layers:L.map(l=>({...metaOf(l),strokes:l.strokes||null,blobKey:l.blobKey,bx:l.bx||0,by:l.by||0})),folders:D.folders||[],anim:typeof animSaveState==='function'?animSaveState():null};
     freeCanvas(th);
     await DB.put(rec);
     const gone=[...(D.savedKeys||[])].filter(k=>!keys.has(k));if(gone.length)await DB.bdel(gone);
@@ -703,7 +724,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 
 async function openDoc(rec){
   setBusy(true,'Membuka…');
-  D={id:rec.id,name:rec.name,w:rec.w,h:rec.h,bg:rec.bg,created:rec.created||Date.now(),tlN:rec.tlN||0,savedKeys:new Set(rec.layers.map(l=>l.blobKey).filter(Boolean))};
+  D={id:rec.id,name:rec.name,w:rec.w,h:rec.h,bg:rec.bg,created:rec.created||Date.now(),tlN:rec.tlN||0,folders:rec.folders||[],savedKeys:new Set(rec.layers.map(l=>l.blobKey).filter(Boolean))};
   L=[];for(const m of rec.layers){L.push({...m,blob:m.blobKey?await DB.bget(m.blobKey)||null:null,thumb:null,canvas:null})}
   setBusy(false);
   if(!L.length)L=[mkLayer('Layer 1')];
@@ -778,6 +799,7 @@ view.addEventListener('pointerdown',e=>{
   if(n===1){
     if(busyN)return;
     const p=toCanvas(e.clientX,e.clientY);
+    if(act().type==='adjust'&&['brush','eraser','smudge','fill','transform'].includes(ST.tool)){toast('Ini adjustment layer. Pilih layer gambar untuk menggambar.');return}
     if(ST.tool==='brush'||ST.tool==='eraser'){strokePid=e.pointerId;beginStroke(p,e)}
     else if(ST.tool==='picker'){pickPid=e.pointerId;ST._pk=pickAt(p,e)}
     else if(ST.tool==='fill'){fillPid=e.pointerId;fillStart={x:e.clientX,y:e.clientY,p}}
@@ -880,7 +902,7 @@ function bindVS(el,onPos){
 bindVS($('#sSize'),p=>{setCurSize(clamp(posToSize(p),.5,300));refreshToolUI()});
 bindVS($('#sOpac'),p=>{setCurOpac(Math.max(.01,Math.round(p*100)/100));refreshToolUI()});
 document.querySelectorAll('[data-tool]').forEach(b=>b.addEventListener('click',()=>{if(ST.tool===b.dataset.tool&&(ST.tool==='brush'||ST.tool==='eraser'))openBrushSheet();else pickTool(b.dataset.tool)}));
-$('#toolsBtn').onclick=openToolsSheet;$('#bRuler').onclick=openRulerSheet;
+$('#toolsBtn').onclick=openToolsSheet;$('#bRuler').onclick=openRulerSheet;$('#bFx').onclick=openFxSheet;
 const TOOL_OPTS={
  fill(el){
   el.innerHTML=`<label>Toleransi <input type="range" min="0" max="100" value="${ST.fillTol}" id="oTol"><b id="oTolV">${ST.fillTol}</b></label>
@@ -1056,54 +1078,6 @@ function openColorSheet(){
 /* layer sheet */
 function openLayerSheet(){openSheet('Layer',`<div id="layerList"></div><div id="layerCtl"></div>`,()=>renderLayerPanel(),'layers')}
 function updateLayerThumbs(){if(sheetOpen!=='layers')return;document.querySelectorAll('.lrow').forEach(r=>{const l=L.find(x=>x.id===r.dataset.id);const im=r.querySelector('.lt');if(l&&l.thumb&&im)im.src=l.thumb.toDataURL()})}
-function renderLayerPanel(){
-  if(sheetOpen!=='layers'||!D)return;
-  const list=$('#layerList');
-  list.innerHTML=L.map((l,i)=>({l,i})).reverse().map(({l,i})=>`
-   <div class="lrow ${i===A?'on':''} ${isClip(i)?'clip':''}" data-i="${i}" data-id="${l.id}">
-     <img class="lt" src="${l.thumb?l.thumb.toDataURL():''}" alt="">
-     <div class="li"><div class="ln">${esc(l.name)}${l.isRef?'<span class="tag">REF</span>':''}${l.alphaLock?'<span class="tag">α</span>':''}</div>
-     <div class="ls">${Math.round(l.opacity*100)}% · ${BLENDS.find(b=>b[0]===l.blend)[1]}${isClip(i)?' · Klip':''}</div></div>
-     <button class="ib" data-eye="${i}"><svg><use href="#i-${l.visible?'eye':'eyeoff'}"/></svg></button>
-   </div>`).join('');
-  list.querySelectorAll('.lrow').forEach(r=>r.onclick=e=>{if(e.target.closest('[data-eye]'))return;setActive(+r.dataset.i).then(renderLayerPanel)});
-  list.querySelectorAll('[data-eye]').forEach(b=>b.onclick=()=>{const i=+b.dataset.eye;metaOp(i,{visible:!L[i].visible})});
-  const l=act();
-  $('#layerCtl').innerHTML=`
-   <div class="row"><label>Opasitas</label><input type="range" min="0" max="100" value="${Math.round(l.opacity*100)}" id="lOp"><span class="val" id="lOpV">${Math.round(l.opacity*100)}%</span></div>
-   <div class="row"><label>Blend</label><select id="lBl" style="flex:1">${BLENDS.map(b=>`<option value="${b[0]}">${b[1]}</option>`).join('')}</select></div>
-   <div class="toggles">
-     <button class="chip ${l.alphaLock?'on':''}" id="lAl">Kunci alfa</button>
-     <button class="chip ${l.clip?'on':''}" id="lCl">Clipping</button>
-     <button class="chip ${l.isRef?'on':''}" id="lRf">Layer referensi</button>
-   </div>
-   <div class="lacts">
-     <button id="lAdd"><svg><use href="#i-plus"/></svg>Tambah</button>
-     <button id="lDup"><svg><use href="#i-copy"/></svg>Duplikat</button>
-     <button id="lUp"><svg><use href="#i-up"/></svg>Naik</button>
-     <button id="lDn"><svg><use href="#i-down"/></svg>Turun</button>
-     <button id="lMg"><svg><use href="#i-merge"/></svg>Gabung</button>
-     <button id="lImg"><svg><use href="#i-img"/></svg>Impor</button>
-     <button id="lFc"><svg><use href="#i-stack"/></svg>Dari kanvas</button>
-     <button id="lRn"><svg><use href="#i-edit"/></svg>Nama</button>
-     <button id="lCr"><svg><use href="#i-clear"/></svg>Kosongkan</button>
-     <button id="lDel"><svg><use href="#i-trash"/></svg>Hapus</button>
-   </div>
-   <p class="muted">${L.length} layer · ukuran ${D.w}×${D.h}</p>`;
-  $('#lBl').value=l.blend;
-  const op=$('#lOp');let op0=l.opacity;
-  op.oninput=e=>{l.opacity=e.target.value/100;$('#lOpV').textContent=e.target.value+'%';if(A>=R.gs&&A<=R.ge){if(A!==R.gs)updateGroupRect({x:0,y:0,w:D.w,h:D.h});requestRender()}};
-  op.onchange=e=>{const nv=l.opacity;l.opacity=op0;metaOp(A,{opacity:nv});op0=nv};
-  $('#lBl').onchange=e=>metaOp(A,{blend:e.target.value});
-  $('#lAl').onclick=()=>metaOp(A,{alphaLock:!l.alphaLock});
-  $('#lCl').onclick=()=>{if(A===0){toast('Layer paling bawah tidak bisa di-clip');return}metaOp(A,{clip:!l.clip},true)};
-  $('#lRf').onclick=()=>{const on=!l.isRef;L.forEach((x,i)=>{if(i!==A&&x.isRef)x.isRef=false});metaOp(A,{isRef:on});if(on)toast('Layer ini jadi acuan ember cat (pilih "Layer referensi")')};
-  $('#lAdd').onclick=addLayer;$('#lDup').onclick=dupLayer;$('#lUp').onclick=()=>moveLayer(1);$('#lDn').onclick=()=>moveLayer(-1);
-  $('#lMg').onclick=mergeDown;$('#lImg').onclick=()=>$('#fileImg').click();$('#lFc').onclick=layerFromCanvas;
-  $('#lRn').onclick=async()=>{const n=await promptBox('Nama layer',l.name);if(n!=null&&n.trim())metaOp(A,{name:n.trim().slice(0,40)})};
-  $('#lCr').onclick=async()=>{if(await confirmBox('Kosongkan isi layer ini?','Kosongkan'))clearLayer()};
-  $('#lDel').onclick=deleteLayer;
-}
 $('#fileImg').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)importImageLayer(f)};
 
 /* menu sheet */

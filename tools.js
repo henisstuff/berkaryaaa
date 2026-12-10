@@ -69,7 +69,7 @@ function startTransform(){
   const x=l.canvas.getContext('2d');
   if(selActive()){const ix=img.getContext('2d');ix.globalCompositeOperation='destination-in';ix.drawImage(R.sel,box.x,box.y,box.w,box.h,0,0,box.w,box.h);x.save();x.globalCompositeOperation='destination-out';x.drawImage(R.sel,0,0);x.restore()}
   else x.clearRect(box.x,box.y,box.w,box.h);
-  TF={img,w:box.w,h:box.h,box,cx:box.x+box.w/2,cy:box.y+box.h/2,sx:1,sy:1,rot:0,fh:false,fv:false,before,id:l.id,vec:l.type==='vector'};
+  TF={img,w:box.w,h:box.h,box,cx:box.x+box.w/2,cy:box.y+box.h/2,sx:1,sy:1,rot:0,fh:false,fv:false,before,id:l.id,vec:l.type==='vector',vecBefore:l.type==='vector'?l.strokes:undefined};
   ST.tool='transform';refreshToolUI();
   updateGroupRect({x:0,y:0,w:D.w,h:D.h});requestRender();
 }
@@ -131,6 +131,7 @@ function cancelTransform(){
 let smMask=null;
 function smDown(p){
   const l=act();if(l.type==='adjust'){toast('Pilih layer gambar');return}
+  ensureRasterLayer(l);
   const s=Math.max(2,Math.ceil(ST.smudgeSize));
   if(!smMask||smMask.width!==s){freeCanvas(smMask);smMask=newCanvas(s,s);const x=smMask.getContext('2d');const g=x.createRadialGradient(s/2,s/2,0,s/2,s/2,s/2);g.addColorStop(0,'rgba(0,0,0,1)');g.addColorStop(.5,'rgba(0,0,0,.8)');g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(0,0,s,s)}
   SM={last:p,s,before:copyRegion(l.canvas,{x:0,y:0,w:D.w,h:D.h}),box:null,patch:newCanvas(s,s),t0:performance.now(),screenLen:0,lastScreen:null};

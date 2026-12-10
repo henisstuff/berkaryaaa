@@ -101,6 +101,11 @@ body.hideui #topbar,body.hideui #bottombar,body.hideui #sliders,body.hideui #too
 .tg.on{background:#0088ff33;outline:1px solid #0088ff}.tg svg{width:26px;height:26px}
 .bitem{cursor:pointer}.star{font-size:20px;width:40px}
 details summary{cursor:pointer}
+.frow{display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:10px;background:#26262e;min-height:48px}
+.lrow.infold{margin-left:16px}.lrow.infold.clip{margin-left:38px}
+.fxgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-top:10px}
+.fxcard{min-height:64px;border-radius:12px;background:linear-gradient(135deg,#23233a,#1c2b3a);padding:10px;text-align:left;font-size:13px;font-weight:600}
+.lt svg{width:26px;height:26px}
 /* modal */
 .modal{position:fixed;inset:0;background:#000a;z-index:40;display:flex;align-items:center;justify-content:center;padding:20px}
 .modal .box{background:#18181c;border-radius:14px;padding:16px;width:100%;max-width:400px;max-height:90vh;overflow:auto}
@@ -148,6 +153,8 @@ details summary{cursor:pointer}
 <symbol id="i-select" viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4" /><path d="M10 4h4M10 20h4M4 10v4M20 10v4" stroke-dasharray="2 2"/></symbol>
 <symbol id="i-move" viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M12 2l-3 3M12 2l3 3M12 22l-3-3M12 22l3-3M2 12l3-3M2 12l3 3M22 12l-3-3M22 12l-3 3"/></symbol>
 <symbol id="i-ruler" viewBox="0 0 24 24"><path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/></symbol>
+<symbol id="i-fx" viewBox="0 0 24 24"><path d="M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4z"/><path d="M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8zM5 15l.6 1.4 1.4.6-1.4.6L5 19l-.6-1.4L3 17l1.4-.6z"/></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6a2 2 0 012-2h4l2 2h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></symbol>
 <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></symbol>
 </svg>
 
@@ -170,6 +177,7 @@ details summary{cursor:pointer}
     <button class="ib" id="bUndo" title="Undo"><svg><use href="#i-undo"/></svg></button>
     <button class="ib" id="bRedo" title="Redo"><svg><use href="#i-redo"/></svg></button>
     <div class="sp"></div>
+    <button class="ib" id="bFx" title="Filter"><svg><use href="#i-fx"/></svg></button>
     <button class="ib" id="bRuler" title="Penggaris & simetri"><svg><use href="#i-ruler"/></svg></button>
     <button class="ib" id="bFlip" title="Balik kanvas"><svg><use href="#i-flip"/></svg></button>
     <button class="ib" id="bRot" title="Putar 90°"><svg><use href="#i-rot"/></svg></button>
@@ -205,6 +213,8 @@ details summary{cursor:pointer}
 
 <script src="./brushes.js"></script>
 <script src="./tools.js"></script>
+<script src="./fx.js"></script>
+<script src="./layers2.js"></script>
 <script src="./app.js"></script>
 
 </body>
