@@ -117,7 +117,7 @@ function openMannequin(){
     S.querySelectorAll('[data-ax]').forEach(inp=>inp.onchange=()=>saveST());
     $('#mqRJ').onclick=()=>{ST.mq.rot[sel]=euler((MQ_POSES[ST.mq.pose]||{})[sel]||[0,0,0]);saveST();sliders();draw()}};
   const toCv=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)*DPR,(e.clientY-r.top)*DPR]};
-  cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);const [px,py]=toCv(e);let best=null,bd=30*DPR;for(const [j] of MQ_JOINTS){const p=pr[j];const d=Math.hypot(p.sx-px,p.sy-py);if(d<bd){bd=d;best=j}}
+  cv.onpointerdown=e=>{pcap(cv,e.pointerId);const [px,py]=toCv(e);let best=null,bd=30*DPR;for(const [j] of MQ_JOINTS){const p=pr[j];const d=Math.hypot(p.sx-px,p.sy-py);if(d<bd){bd=d;best=j}}
     if(best){sel=best;sliders();const parentJ=MQ_JOINTS.find(q=>q[0]===best)[1];drag={mode:'joint',j:best,piv:pr[best],last:[px,py],parent:parentJ}}else drag={mode:'cam',last:[px,py]};draw()};
   cv.onpointermove=e=>{if(!drag)return;const [px,py]=toCv(e);const st=ST.mq;
     if(drag.mode==='cam'){st.yaw+=(px-drag.last[0])/DPR*.5;st.pitch=clamp(st.pitch+(py-drag.last[1])/DPR*.4,-80,80)}

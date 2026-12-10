@@ -110,7 +110,7 @@ function showReference(file){
   w.querySelector('[data-r="o"]').onclick=()=>{op=op>.5?.5:1;w.style.opacity=op};
   w.querySelector('[data-r="x"]').onclick=()=>{w.remove();URL.revokeObjectURL(url)};
   const bar=w.querySelector('.refbar');let dr=null;
-  bar.onpointerdown=e=>{if(e.target.tagName==='BUTTON')return;bar.setPointerCapture(e.pointerId);dr={x:e.clientX-w.offsetLeft,y:e.clientY-w.offsetTop}};
+  bar.onpointerdown=e=>{if(e.target.tagName==='BUTTON')return;pcap(bar,e.pointerId);dr={x:e.clientX-w.offsetLeft,y:e.clientY-w.offsetTop}};
   bar.onpointermove=e=>{if(!dr)return;w.style.left=clamp(e.clientX-dr.x,0,innerWidth-60)+'px';w.style.top=clamp(e.clientY-dr.y,0,innerHeight-40)+'px'};
   bar.onpointerup=()=>dr=null;
   img.onclick=e=>{ // pipet dari referensi

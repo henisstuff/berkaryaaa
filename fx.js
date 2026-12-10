@@ -158,7 +158,7 @@ function curveEditor(cv,pts,onch){
     const L=curveLut(pts);x.strokeStyle='#4fb0ff';x.lineWidth=2*DPR;x.beginPath();for(let i=0;i<256;i++){const px=i/255*W,py=H-L[i]/255*H;i?x.lineTo(px,py):x.moveTo(px,py)}x.stroke();
     x.fillStyle='#fff';pts.forEach(p=>{x.beginPath();x.arc(p[0]*W,H-p[1]*H,7*DPR,0,7);x.fill()})};
   const pos=e=>{const b=cv.getBoundingClientRect();return[clamp((e.clientX-b.left)/b.width,0,1),clamp(1-(e.clientY-b.top)/b.height,0,1)]};
-  cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);const [u,v]=pos(e);let best=-1,bd=.08;pts.forEach((p,i)=>{const d=Math.hypot(p[0]-u,p[1]-v);if(d<bd){bd=d;best=i}});drag=best};
+  cv.onpointerdown=e=>{pcap(cv,e.pointerId);const [u,v]=pos(e);let best=-1,bd=.08;pts.forEach((p,i)=>{const d=Math.hypot(p[0]-u,p[1]-v);if(d<bd){bd=d;best=i}});drag=best};
   cv.onpointermove=e=>{if(drag<0)return;const [u,v]=pos(e);const p=pts[drag];if(drag===0)p[1]=v;else if(drag===pts.length-1)p[1]=v;else{p[0]=clamp(u,pts[drag-1][0]+.01,pts[drag+1][0]-.01);p[1]=v}draw();onch()};
   cv.onpointerup=()=>drag=-1;
   cv.ondblclick=e=>{const [u,v]=pos(e);let i=pts.findIndex(p=>p[0]>u);if(i<=0)return;pts.splice(i,0,[u,v]);draw();onch()};

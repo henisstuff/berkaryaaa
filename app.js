@@ -1,6 +1,7 @@
 'use strict';
 /* ===================== util ===================== */
 const $=s=>document.querySelector(s);
+function pcap(el,id){try{el.setPointerCapture(id)}catch(_){}}
 const clamp=(v,a,b)=>v<a?a:v>b?b:v;
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -798,7 +799,7 @@ let strokePid=null,ignored=new Set();
 let pickPid=null,fillPid=null,fillStart=null,toolPid=null,toolT0=0;
 let panKey=false,mousePan=null;
 view.addEventListener('pointerdown',e=>{
-  if(!D)return;view.setPointerCapture(e.pointerId);
+  if(!D)return;pcap(view,e.pointerId);
   ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY,sx:e.clientX,sy:e.clientY});
   if(e.pointerType==='mouse'&&(e.button===1||e.button===2||panKey)){mousePan={x:e.clientX,y:e.clientY,id:e.pointerId};return}
   const n=ptrs.size;
@@ -901,7 +902,7 @@ function updSlider(el,pos,txt){el.querySelector('.fill').style.height=clamp(pos,
 function bindVS(el,onPos){
   let active=false;
   const f=e=>{const r=el.getBoundingClientRect();onPos(clamp(1-(e.clientY-r.top)/r.height,0,1))};
-  el.addEventListener('pointerdown',e=>{active=true;el.setPointerCapture(e.pointerId);f(e)});
+  el.addEventListener('pointerdown',e=>{active=true;pcap(el,e.pointerId);f(e)});
   el.addEventListener('pointermove',e=>{if(active)f(e)});
   el.addEventListener('pointerup',()=>{active=false;saveST()});el.addEventListener('pointercancel',()=>{active=false});
 }
@@ -968,7 +969,7 @@ let urDragged=false;
   const el=$('#floatUR');let st=null;
   const place=()=>{const p=ST.urPos||{x:innerWidth-130,y:innerHeight-250};el.style.left=clamp(p.x,4,innerWidth-120)+'px';el.style.top=clamp(p.y,50,innerHeight-120)+'px'};
   el.addEventListener('pointerdown',e=>{st={x:e.clientX,y:e.clientY,ox:el.offsetLeft,oy:el.offsetTop,t:setTimeout(()=>{if(st)st.drag=true},350)};urDragged=false});
-  el.addEventListener('pointermove',e=>{if(!st)return;const dx=e.clientX-st.x,dy=e.clientY-st.y;if(!st.drag&&Math.hypot(dx,dy)>12)st.drag=true;if(st.drag){if(!st.cap){el.setPointerCapture(e.pointerId);st.cap=1}urDragged=true;ST.urPos={x:st.ox+dx,y:st.oy+dy};place()}});
+  el.addEventListener('pointermove',e=>{if(!st)return;const dx=e.clientX-st.x,dy=e.clientY-st.y;if(!st.drag&&Math.hypot(dx,dy)>12)st.drag=true;if(st.drag){if(!st.cap){pcap(el,e.pointerId);st.cap=1}urDragged=true;ST.urPos={x:st.ox+dx,y:st.oy+dy};place()}});
   const end=()=>{if(st){clearTimeout(st.t);if(st.drag)saveST()}st=null;setTimeout(()=>urDragged=false,50)};
   el.addEventListener('pointerup',end);el.addEventListener('pointercancel',end);
   addEventListener('resize',place);window._placeUR=place;
@@ -1067,7 +1068,7 @@ function openColorSheet(){
        const hex=rgbToHex(r,gg,b);$('#cNow').style.background=`rgba(${r|0},${gg|0},${b|0},${a})`;if(document.activeElement!==$('#cHex'))$('#cHex').value=hex.toUpperCase();$('#cA').textContent=Math.round(a*100)+'%';
      };
      const commit=()=>{ST.color=hsvToRgb(h,s,v).map(Math.round);ST.alpha=a;refreshToolUI();saveST()};
-     const drag=(el,fn)=>{let on=false;const f=e=>{const r=el.getBoundingClientRect();fn(clamp((e.clientX-r.left)/r.width,0,1),clamp((e.clientY-r.top)/r.height,0,1));draw();commit()};el.onpointerdown=e=>{on=true;el.setPointerCapture(e.pointerId);f(e)};el.onpointermove=e=>{if(on)f(e)};el.onpointerup=el.onpointercancel=()=>on=false};
+     const drag=(el,fn)=>{let on=false;const f=e=>{const r=el.getBoundingClientRect();fn(clamp((e.clientX-r.left)/r.width,0,1),clamp((e.clientY-r.top)/r.height,0,1));draw();commit()};el.onpointerdown=e=>{on=true;pcap(el,e.pointerId);f(e)};el.onpointermove=e=>{if(on)f(e)};el.onpointerup=el.onpointercancel=()=>on=false};
      drag(sv,(x,y)=>{s=x;v=1-y});drag(hb,x=>{h=x*359.9});drag(ab,x=>{a=Math.max(.01,x)});
      $('#cHex').oninput=e=>{const t=e.target.value.trim();if(/^#?[0-9a-f]{6}$/i.test(t)){[h,s,v]=rgbToHsv(...hexToRgb(t));draw();commit()}};
      const pick=hex=>{[h,s,v]=rgbToHsv(...hexToRgb(hex));a=1;draw();commit()};
